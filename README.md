@@ -4,7 +4,7 @@
 
 基于 [zarazhangrui/tab-out](https://github.com/zarazhangrui/tab-out) 改造，添加了太空主题背景和快捷方式栏。
 
-![StarTab 效果图](https://gitee.com/da-qiang-classmate/typora/raw/master/image/20260430112022109.webp)
+![](https://gitee.com/da-qiang-classmate/typora/raw/master/image/20260430112022109.webp)
 
 ## ✨ 功能特性
 
