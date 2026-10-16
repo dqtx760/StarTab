@@ -190,6 +190,7 @@ header {
   width: 28px;
   height: 28px;
   border-radius: 6px;
+  object-fit: contain;
 }
 
 .shortcut-icon svg {
@@ -211,6 +212,70 @@ header {
   color: var(--text-secondary);
   font-weight: 500;
   white-space: nowrap;
+}
+
+/* ============================================================
+   常用网址超链接行（第二排超链接）
+   ============================================================ */
+.quicklinks-row {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+}
+
+.shortcuts-grid[style*="none"] + .quicklinks-row,
+.quicklinks-row:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.quicklink-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(30, 41, 59, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+
+.quicklink-item:hover {
+  background: rgba(51, 65, 85, 0.7);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.quicklink-icon {
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.quicklink-icon img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+}
+
+.quicklink-name {
+  line-height: 1;
 }
 
 /* ============================================================

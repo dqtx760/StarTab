@@ -15,16 +15,26 @@ const CONFIG = {
   userName: 'Derek Zhao',  // 修改这里设置你的名字
   backgroundImage: '',  // 自定义背景图片URL，留空使用默认
   defaultShortcuts: [
-    { name: 'derek', url: 'https://www.dqtx.cc/' },
-    { name: 'notion', url: 'https://www.notion.so/LifeOS-1a5351994e4080e79edcda09672ef592' },
-    { name: 'github', url: 'https://github.com/dqtx760' },
+    { name: 'derek', url: 'https://blog.dqtx.cc/', icon: 'icons/derek.png' },
     { name: 'twitter', url: 'https://x.com' },
     { name: 'youtube', url: 'https://www.youtube.com/' },
+    { name: 'github', url: 'https://github.com/dqtx760' },
+    { name: 'notion', url: 'https://www.notion.so/LifeOS-1a5351994e4080e79edcda09672ef592' },
+    { name: 'feishu', url: 'https://xodnytdcaw.feishu.cn/wiki/', icon: 'icons/feishu.png' },
     { name: 'v2ex', url: 'https://www.v2ex.com/' },
-    { name: 'w2solo', url: 'https://w2solo.com/' },
     { name: 'nodeseek', url: 'https://www.nodeseek.com/' },
     { name: 'linuxdo', url: 'https://linux.do/latest' },
     { name: 'deepflood', url: 'https://www.deepflood.com/' }
+  ],
+  defaultQuickLinks: [
+    { name: 'Muse', url: 'https://muse.ai/' },
+    { name: 'ChatGPT', url: 'https://chatgpt.com/' },
+    { name: 'Claude', url: 'https://claude.ai/' },
+    { name: 'Gemini', url: 'https://gemini.google.com/' },
+    { name: 'Kimi', url: 'https://kimi.moonshot.cn/' },
+    { name: '谷歌Studio', url: 'https://aistudio.google.com/prompts/new_chat' },
+    { name: 'Grok', url: 'https://x.com/i/grok', icon: 'https://www.google.com/s2/favicons?domain=grok.com&sz=32' },
+    { name: '秘塔搜索', url: 'https://metaso.cn/' }
   ]
 };
 
@@ -553,36 +563,106 @@ function renderShortcuts(shortcuts) {
   const section = document.getElementById('shortcutsSection');
 
   if (!shortcuts || shortcuts.length === 0) {
-    section.style.display = 'none';
+    if (grid) grid.style.display = 'none';
     return;
   }
 
-  section.style.display = 'block';
+  if (section) section.style.display = 'block';
+  if (grid) {
+    grid.style.display = 'flex';
   grid.innerHTML = shortcuts.map(shortcut => {
     const customIcon = CUSTOM_ICONS[shortcut.name];
     let domain = '';
     let faviconUrl = '';
     
     if (!customIcon) {
-      try { domain = new URL(shortcut.url).hostname; } catch {}
-      // 为 w2solo 使用更大尺寸的图标
-      if (shortcut.name === 'w2solo') {
-        faviconUrl = domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '';
+      if (shortcut.icon) {
+        faviconUrl = shortcut.icon;
+      } else if (shortcut.name === 'derek') {
+        faviconUrl = 'icons/derek.png';
+      } else if (shortcut.name === 'feishu') {
+        faviconUrl = 'icons/feishu.png';
       } else {
+        try { domain = new URL(shortcut.url).hostname; } catch {}
         faviconUrl = domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=32` : '';
       }
     }
+
+    const extraStyle = [
+      shortcut.name === 'derek' ? 'border-radius:50%' : ''
+    ].filter(Boolean).join(';');
 
     return `
       <a href="${shortcut.url}" class="shortcut-item" target="_blank" title="${shortcut.name}">
         <div class="shortcut-icon">
           ${customIcon || (faviconUrl
-            ? `<img src="${faviconUrl}" alt="${shortcut.name}" ${shortcut.name === 'w2solo' ? 'style="width:28px;height:28px"' : ''}>`
+            ? `<img src="${faviconUrl}" alt="${shortcut.name}" ${extraStyle ? `style="${extraStyle}"` : ''}>`
             : '🌐')}
         </div>
       </a>
     `;
   }).join('');
+
+  grid.querySelectorAll('img').forEach(img => {
+    img.addEventListener('error', () => {
+      if (img.alt === 'derek' && !img.src.includes('avatar.jpg')) {
+        img.src = 'https://blog.dqtx.cc/avatar.jpg';
+      } else {
+        img.parentElement.textContent = '🌐';
+      }
+    });
+  });
+  }
+}
+
+/* ----------------------------------------------------------------
+   常用网址超链接功能（第二排超链接）
+   ---------------------------------------------------------------- */
+async function loadQuickLinks() {
+  if (typeof LOCAL_QUICK_LINKS !== 'undefined' && Array.isArray(LOCAL_QUICK_LINKS)) {
+    return LOCAL_QUICK_LINKS;
+  }
+  try {
+    const result = await chrome.storage.sync.get('quickLinks');
+    return result.quickLinks || CONFIG.defaultQuickLinks;
+  } catch {
+    return CONFIG.defaultQuickLinks;
+  }
+}
+
+function renderQuickLinks(quickLinks) {
+  const row = document.getElementById('quickLinksRow');
+  const section = document.getElementById('shortcutsSection');
+
+  if (!quickLinks || quickLinks.length === 0) {
+    if (row) row.style.display = 'none';
+    return;
+  }
+
+  if (section) section.style.display = 'block';
+  if (row) {
+    row.style.display = 'flex';
+    row.innerHTML = quickLinks.map(link => {
+      let domain = '';
+      try { domain = new URL(link.url).hostname; } catch {}
+      const faviconUrl = link.icon || (domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=32` : '');
+
+      return `
+        <a href="${link.url}" class="quicklink-item" target="_blank" title="${link.name}">
+          <span class="quicklink-icon">
+            ${faviconUrl ? `<img src="${faviconUrl}" alt="${link.name}">` : '🔗'}
+          </span>
+          <span class="quicklink-name">${link.name}</span>
+        </a>
+      `;
+    }).join('');
+
+    row.querySelectorAll('img').forEach(img => {
+      img.addEventListener('error', () => {
+        img.parentElement.textContent = '🔗';
+      });
+    });
+  }
 }
 
 /* ----------------------------------------------------------------
@@ -855,9 +935,11 @@ async function renderStaticDashboard() {
   if (greetingEl) greetingEl.innerHTML = getGreeting() + ' 🪐';
   if (dateEl)     dateEl.textContent     = getDateDisplay();
 
-  // --- Load shortcuts ---
+  // --- Load shortcuts & quick links ---
   const shortcuts = await loadShortcuts();
   renderShortcuts(shortcuts);
+  const quickLinks = await loadQuickLinks();
+  renderQuickLinks(quickLinks);
 
   // --- Fetch tabs ---
   await fetchOpenTabs();

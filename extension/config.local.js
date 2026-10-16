@@ -29,3 +29,13 @@ const LOCAL_CUSTOM_GROUPS = [
   //   groupLabel: 'GitHub (全部)'
   // },
 ];
+
+// ============================================================
+// 常用网址超链接（第二排快捷链接，可选自定义）
+// ============================================================
+// const LOCAL_QUICK_LINKS = [
+//   { name: 'Muse', url: 'https://muse.ai/' },
+//   { name: 'ChatGPT', url: 'https://chatgpt.com/' },
+//   { name: 'Gemini', url: 'https://gemini.google.com/' },
+//   { name: 'Kimi', url: 'https://kimi.moonshot.cn/' }
+// ];
