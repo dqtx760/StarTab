@@ -34,7 +34,9 @@ const CONFIG = {
     { name: 'Kimi', url: 'https://kimi.moonshot.cn/' },
     { name: '谷歌Studio', url: 'https://aistudio.google.com/prompts/new_chat' },
     { name: 'Grok', url: 'https://x.com/i/grok', icon: 'https://www.google.com/s2/favicons?domain=grok.com&sz=32' },
-    { name: '秘塔搜索', url: 'https://metaso.cn/' }
+    { name: '秘塔搜索', url: 'https://metaso.cn/' },
+    { name: '腾讯元宝', url: 'https://yuanbao.tencent.com/' },
+    { name: 'DeepSeek', url: 'https://chat.deepseek.com/' }
   ]
 };
 
@@ -192,12 +194,116 @@ async function getSavedTabs() {
   };
 }
 
+const DEFAULT_CATEGORIES = [
+  { id: 'plugins', name: '浏览器插件', icon: '🧩' },
+  { id: 'web', name: '在线网站', icon: '🌐' },
+  { id: 'software', name: '优质软件', icon: '💻' },
+  { id: 'opensource', name: '开源项目', icon: '⚡' },
+  { id: 'docs', name: '文档', icon: '📄' },
+  { id: 'social', name: '社媒', icon: '📱' }
+];
+
+let currentCategory = 'all';        // 'all' (待整理池) | categoryId
+let searchQuery = '';
+let draggedItemId = null;
+let activePopover = null;
+let activeModal = null;
+let activeContextMenu = null;
+
+async function getCategories() {
+  const { archiveCategories } = await chrome.storage.local.get('archiveCategories');
+  if (!archiveCategories || !Array.isArray(archiveCategories) || archiveCategories.length === 0) {
+    await chrome.storage.local.set({ archiveCategories: DEFAULT_CATEGORIES });
+    return DEFAULT_CATEGORIES;
+  }
+  const filtered = archiveCategories.filter(c => c.id !== 'uncategorized');
+  if (filtered.length !== archiveCategories.length) {
+    await chrome.storage.local.set({ archiveCategories: filtered });
+  }
+  return filtered;
+}
+
+async function addCategory(name, icon = '📁') {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const categories = await getCategories();
+  const id = 'cat_' + Date.now();
+  const newCat = { id, name: trimmed, icon };
+  categories.push(newCat);
+  await chrome.storage.local.set({ archiveCategories: categories });
+  return newCat;
+}
+
+async function renameCategory(id, newName) {
+  const trimmed = newName.trim();
+  if (!trimmed) return;
+  const categories = await getCategories();
+  const cat = categories.find(c => c.id === id);
+  if (cat && !cat.system) {
+    cat.name = trimmed;
+    await chrome.storage.local.set({ archiveCategories: categories });
+  }
+}
+
+async function deleteCategory(id) {
+  const categories = await getCategories();
+  const index = categories.findIndex(c => c.id === id);
+  if (index !== -1 && !categories[index].system) {
+    categories.splice(index, 1);
+    await chrome.storage.local.set({ archiveCategories: categories });
+    const { deferred = [] } = await chrome.storage.local.get('deferred');
+    let changed = false;
+    deferred.forEach(t => {
+      if (t.category === id) {
+        t.category = 'uncategorized';
+        changed = true;
+      }
+    });
+    if (changed) {
+      await chrome.storage.local.set({ deferred });
+    }
+  }
+}
+
 async function checkOffSavedTab(id) {
   const { deferred = [] } = await chrome.storage.local.get('deferred');
   const tab = deferred.find(t => t.id === id);
   if (tab) {
     tab.completed = true;
     tab.completedAt = new Date().toISOString();
+    if (!tab.category) {
+      tab.category = 'uncategorized';
+    }
+    await chrome.storage.local.set({ deferred });
+  }
+}
+
+async function archiveSavedTab(id, categoryId = 'uncategorized') {
+  const { deferred = [] } = await chrome.storage.local.get('deferred');
+  const tab = deferred.find(t => t.id === id);
+  if (tab) {
+    tab.completed = true;
+    tab.completedAt = new Date().toISOString();
+    tab.category = categoryId;
+    await chrome.storage.local.set({ deferred });
+  }
+}
+
+async function unarchiveSavedTab(id) {
+  const { deferred = [] } = await chrome.storage.local.get('deferred');
+  const tab = deferred.find(t => t.id === id);
+  if (tab) {
+    tab.completed = false;
+    delete tab.completedAt;
+    await chrome.storage.local.set({ deferred });
+  }
+}
+
+async function moveArchiveTabCategory(id, targetCategoryId) {
+  const { deferred = [] } = await chrome.storage.local.get('deferred');
+  const tab = deferred.find(t => t.id === id);
+  if (tab) {
+    tab.category = targetCategoryId;
     await chrome.storage.local.set({ deferred });
   }
 }
@@ -833,45 +939,164 @@ function renderDomainCard(group) {
 /* ----------------------------------------------------------------
    SAVED FOR LATER — 渲染右栏
    ---------------------------------------------------------------- */
+function openCategoryPopover(buttonEl, mode, itemId) {
+  activePopover = { mode, id: itemId };
+  const popover = document.getElementById('categoryPopover');
+  const listEl = document.getElementById('categoryPopoverList');
+  if (!popover || !listEl) return;
+
+  getCategories().then(categories => {
+    const unfiledOption = `
+      <button class="category-popover-item" data-category-id="uncategorized">
+        <span>📥</span>
+        <span>全部 (待整理)</span>
+      </button>
+    `;
+    const folderOptions = categories.map(cat => `
+      <button class="category-popover-item" data-category-id="${cat.id}">
+        <span>${cat.icon || '📁'}</span>
+        <span>${cat.name}</span>
+      </button>
+    `).join('');
+    listEl.innerHTML = unfiledOption + folderOptions;
+    popover.style.display = 'block';
+    const rect = buttonEl.getBoundingClientRect();
+    const popoverWidth = 180;
+    let left = rect.left + window.scrollX;
+    let top = rect.bottom + window.scrollY + 6;
+
+    if (left + popoverWidth > window.innerWidth - 12) {
+      left = window.innerWidth - popoverWidth - 12;
+    }
+    if (top + 220 > window.innerHeight + window.scrollY) {
+      top = rect.top + window.scrollY - 200;
+    }
+
+    popover.style.left = `${Math.max(10, left)}px`;
+    popover.style.top = `${Math.max(10, top)}px`;
+  });
+}
+
+function closeCategoryPopover() {
+  const popover = document.getElementById('categoryPopover');
+  if (popover) popover.style.display = 'none';
+  activePopover = null;
+}
+
+function openCategoryModal(options) {
+  activeModal = options;
+  const modal = document.getElementById('categoryModal');
+  const title = document.getElementById('categoryModalTitle');
+  const input = document.getElementById('categoryModalInput');
+  if (!modal || !title || !input) return;
+
+  if (options.type === 'create') {
+    title.textContent = '新建分类文件夹';
+    input.placeholder = '分类名称，如：AI工具...';
+    input.value = '';
+  } else if (options.type === 'rename') {
+    title.textContent = '重命名分类';
+    input.placeholder = '请输入分类名称...';
+    input.value = options.currentName || '';
+  } else if (options.type === 'rename-item') {
+    title.textContent = '自定义网页名称';
+    input.placeholder = '请输入网页名称...';
+    input.value = options.currentTitle || '';
+  }
+
+  modal.style.display = 'flex';
+  setTimeout(() => {
+    input.focus();
+    input.select();
+  }, 50);
+}
+
+function closeCategoryModal() {
+  const modal = document.getElementById('categoryModal');
+  if (modal) modal.style.display = 'none';
+  activeModal = null;
+}
+
+/* ----------------------------------------------------------------
+   SAVED FOR LATER — 渲染左栏
+   ---------------------------------------------------------------- */
+/* ----------------------------------------------------------------
+   SAVED & ARCHIVE — 渲染左栏（单行/换行分类 + 待整理池逻辑 + 拖拽）
+   ---------------------------------------------------------------- */
 async function renderDeferredColumn() {
-  const column         = document.getElementById('deferredColumn');
-  const list           = document.getElementById('deferredList');
-  const empty          = document.getElementById('deferredEmpty');
-  const countEl        = document.getElementById('deferredCount');
-  const archiveEl      = document.getElementById('deferredArchive');
-  const archiveCountEl = document.getElementById('archiveCount');
-  const archiveList    = document.getElementById('archiveList');
+  const column = document.getElementById('deferredColumn');
+  const pillsEl = document.getElementById('categoryPills');
+  const itemsListEl = document.getElementById('deferredItemsList');
+  const emptyEl = document.getElementById('deferredEmpty');
 
   if (!column) return;
 
   try {
-    const { active, archived } = await getSavedTabs();
+    const { deferred = [] } = await chrome.storage.local.get('deferred');
+    const visible = deferred.filter(t => !t.dismissed);
+    const categories = await getCategories();
 
-    if (active.length === 0 && archived.length === 0) {
+    if (visible.length === 0 && categories.length === 0) {
       column.style.display = 'none';
       return;
     }
 
     column.style.display = 'block';
 
-    if (active.length > 0) {
-      countEl.textContent = `${active.length} item${active.length !== 1 ? 's' : ''}`;
-      list.innerHTML = active.map(item => renderDeferredItem(item)).join('');
-      list.style.display = 'block';
-      empty.style.display = 'none';
+    // 1. 统计数量：
+    // "全部" 是待整理池，只统计尚未分配到任何具体文件夹的内容
+    const unfiledItems = visible.filter(t => !t.category || t.category === 'uncategorized');
+    const catCounts = { all: unfiledItems.length };
+    categories.forEach(c => {
+      catCounts[c.id] = visible.filter(t => t.category === c.id).length;
+    });
+
+    // 2. 渲染分类胶囊栏
+    const allPill = `<button class="category-pill ${currentCategory === 'all' ? 'active' : ''}" data-category-id="all" title="拖到这里可移回全部 (待整理)"><span>全部</span><span class="pill-badge">${catCounts.all}</span></button>`;
+
+    const catPills = categories.map(cat => {
+      const count = catCounts[cat.id] || 0;
+      const isActive = currentCategory === cat.id;
+      return `<button class="category-pill ${isActive ? 'active' : ''}" data-category-id="${cat.id}" data-category-name="${cat.name}" data-system="${!!cat.system}"><span>${cat.name}</span><span class="pill-badge">${count}</span></button>`;
+    }).join('');
+
+    const addBtn = `<button class="category-pill add-pill" id="addCategoryPillBtn" title="新建分类">+</button>`;
+
+    if (pillsEl) pillsEl.innerHTML = allPill + catPills + addBtn;
+
+    // 3. 筛选当前展示的内容
+    let filtered;
+    if (searchQuery) {
+      // 搜索模式下跨文件夹全局检索
+      filtered = visible.filter(t => {
+        const title = (t.title || '').toLowerCase();
+        const url = (t.url || '').toLowerCase();
+        return title.includes(searchQuery) || url.includes(searchQuery);
+      });
+    } else if (currentCategory === 'all') {
+      // "全部" 视图只展示待整理内容（已归入具体文件夹的不在此处显示）
+      filtered = unfiledItems;
     } else {
-      list.style.display = 'none';
-      countEl.textContent = '';
-      empty.style.display = 'block';
+      // 具体文件夹展示归属于该文件夹的内容
+      filtered = visible.filter(t => t.category === currentCategory);
     }
 
-    if (archived.length > 0) {
-      archiveCountEl.textContent = `(${archived.length})`;
-      archiveList.innerHTML = archived.map(item => renderArchiveItem(item)).join('');
-      archiveEl.style.display = 'block';
+    // 4. 渲染条目列表
+    if (filtered.length === 0) {
+      if (itemsListEl) itemsListEl.innerHTML = '';
+      if (emptyEl) {
+        emptyEl.style.display = 'block';
+        emptyEl.textContent = currentCategory === 'all' ? '全部内容已整理完成 🎉' : '暂无内容';
+      }
     } else {
-      archiveEl.style.display = 'none';
+      if (emptyEl) emptyEl.style.display = 'none';
+      if (itemsListEl) {
+        itemsListEl.innerHTML = filtered.map(item => renderDeferredItemRow(item, categories)).join('');
+      }
     }
+
+    // 5. 挂载拖拽事件监听
+    setupDragAndDrop();
 
   } catch (err) {
     console.warn('[tab-out] Could not load saved tabs:', err);
@@ -879,45 +1104,91 @@ async function renderDeferredColumn() {
   }
 }
 
-function renderDeferredItem(item) {
+function renderDeferredItemRow(item, categories) {
   let domain = '';
   try { domain = new URL(item.url).hostname.replace(/^www\./, ''); } catch {}
   const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=16`;
-  const ago = timeAgo(item.savedAt);
+  const cat = categories.find(c => c.id === item.category);
+  const catName = cat ? cat.name : '全部 (待整理)';
 
   return `
-    <div class="deferred-item" data-deferred-id="${item.id}">
-      <input type="checkbox" class="deferred-checkbox" data-action="check-deferred" data-deferred-id="${item.id}">
+    <div class="deferred-item" draggable="true" data-deferred-id="${item.id}" data-category-id="${item.category || 'uncategorized'}">
+      <input type="checkbox" class="deferred-checkbox" data-action="toggle-complete-tab" data-deferred-id="${item.id}" ${item.completed ? 'checked' : ''} title="${item.completed ? '标记为未读' : '标记为已读'}">
       <div class="deferred-info">
         <a href="${item.url}" target="_blank" rel="noopener" class="deferred-title" title="${(item.title || '').replace(/"/g, '&quot;')}">
-          <img class="favicon-img" src="${faviconUrl}" alt="" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px">${item.title || item.url}
+          <img class="favicon-img" src="${faviconUrl}" alt="" style="width:13px;height:13px;vertical-align:-2px;margin-right:4px">${item.title || item.url}
         </a>
         <div class="deferred-meta">
           <span>${domain}</span>
-          <span>•</span>
-          <span>${ago}</span>
+          ${searchQuery && item.category && item.category !== 'uncategorized' ? `<span class="deferred-cat-badge">${catName}</span>` : ''}
         </div>
       </div>
-      <button class="deferred-dismiss" data-action="dismiss-deferred" data-deferred-id="${item.id}" title="移除">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-      </button>
+      <div class="deferred-actions">
+        <button class="deferred-btn" data-action="rename-saved-item" data-deferred-id="${item.id}" title="重命名网页">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" style="width:12px;height:12px"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" /></svg>
+        </button>
+        <button class="deferred-btn delete-btn" data-action="delete-saved-item" data-deferred-id="${item.id}" title="删除">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" style="width:13px;height:13px"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
     </div>`;
 }
 
-function renderArchiveItem(item) {
-  const ago = item.completedAt ? timeAgo(item.completedAt) : timeAgo(item.savedAt);
-  return `
-    <div class="archive-item" data-archive-id="${item.id}">
-      <a href="${item.url}" target="_blank" rel="noopener" class="archive-item-title" title="${(item.title || '').replace(/"/g, '&quot;')}">
-        ${item.title || item.url}
-      </a>
-      <span class="archive-item-date">${ago}</span>
-      <button class="deferred-dismiss" data-action="delete-archive" data-archive-id="${item.id}" title="删除">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-      </button>
-    </div>`;
-}
+function setupDragAndDrop() {
+  const items = document.querySelectorAll('.deferred-item');
+  const pills = document.querySelectorAll('.category-pill');
 
+  items.forEach(item => {
+    item.addEventListener('dragstart', (e) => {
+      draggedItemId = item.dataset.deferredId;
+      e.dataTransfer.setData('text/plain', draggedItemId);
+      e.dataTransfer.effectAllowed = 'move';
+      item.classList.add('is-dragging');
+    });
+
+    item.addEventListener('dragend', () => {
+      item.classList.remove('is-dragging');
+      draggedItemId = null;
+      pills.forEach(p => p.classList.remove('drag-over'));
+    });
+  });
+
+  pills.forEach(pill => {
+    if (pill.id === 'addCategoryPillBtn') return;
+
+    pill.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      pill.classList.add('drag-over');
+    });
+
+    pill.addEventListener('dragleave', () => {
+      pill.classList.remove('drag-over');
+    });
+
+    pill.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      pill.classList.remove('drag-over');
+      const targetCatId = pill.dataset.categoryId;
+      const itemId = e.dataTransfer.getData('text/plain') || draggedItemId;
+
+      if (!itemId) return;
+
+      if (targetCatId === 'all') {
+        await moveArchiveTabCategory(itemId, 'uncategorized');
+        showToast('已移回全部 (待整理)');
+      } else {
+        const categories = await getCategories();
+        const cat = categories.find(c => c.id === targetCatId);
+        const catName = cat ? cat.name : '对应分类';
+        await moveArchiveTabCategory(itemId, targetCatId);
+        showToast(`已移动到「${catName}」`);
+      }
+
+      await renderDeferredColumn();
+    });
+  });
+}
 /* ----------------------------------------------------------------
    Main Dashboard Renderer
    ---------------------------------------------------------------- */
@@ -1187,60 +1458,40 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  if (action === 'check-deferred') {
+  if (action === 'rename-saved-item') {
+    e.stopPropagation();
     const id = actionEl.dataset.deferredId;
     if (!id) return;
-
-    await checkOffSavedTab(id);
-
-    const item = actionEl.closest('.deferred-item');
-    if (item) {
-      item.classList.add('checked');
-      setTimeout(() => {
-        item.classList.add('removing');
-        setTimeout(() => {
-          item.remove();
-          renderDeferredColumn();
-        }, 300);
-      }, 800);
+    const { deferred = [] } = await chrome.storage.local.get('deferred');
+    const tab = deferred.find(t => t.id === id);
+    if (tab) {
+      openCategoryModal({ type: 'rename-item', itemId: id, currentTitle: tab.title || '' });
     }
     return;
   }
 
-  if (action === 'dismiss-deferred') {
+  if (action === 'open-popover-menu') {
+    e.stopPropagation();
     const id = actionEl.dataset.deferredId;
     if (!id) return;
-
-    await dismissSavedTab(id);
-
-    const item = actionEl.closest('.deferred-item');
-    if (item) {
-      item.classList.add('removing');
-      setTimeout(() => {
-        item.remove();
-        renderDeferredColumn();
-      }, 300);
-    }
+    openCategoryPopover(actionEl, 'move', id);
     return;
   }
 
-  if (action === 'delete-archive') {
-    const id = actionEl.dataset.archiveId;
+  if (action === 'delete-saved-item') {
+    e.stopPropagation();
+    const id = actionEl.dataset.deferredId;
     if (!id) return;
-
     await deleteArchiveTab(id);
-
-    const item = actionEl.closest('.archive-item');
+    const item = actionEl.closest('.deferred-item');
     if (item) {
       item.classList.add('removing');
-      setTimeout(() => {
-        item.remove();
-        renderDeferredColumn();
-      }, 300);
+      setTimeout(() => renderDeferredColumn(), 250);
+    } else {
+      await renderDeferredColumn();
     }
     return;
   }
-
   if (action === 'close-domain-tabs') {
     const domainId = actionEl.dataset.domainId;
     const group    = domainGroups.find(g => {
@@ -1314,33 +1565,173 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// Archive toggle
-document.addEventListener('click', (e) => {
-  const toggle = e.target.closest('#archiveToggle');
-  if (!toggle) return;
-
-  const body = document.getElementById('archiveBody');
-  if (!body) return;
-
-  const isVisible = body.style.display !== 'none';
-  body.style.display = isVisible ? 'none' : 'block';
-  toggle.classList.toggle('open', !isVisible);
+// Category search input
+document.addEventListener('input', (e) => {
+  const searchInput = e.target.closest('#deferredSearchInput');
+  if (!searchInput) return;
+  searchQuery = searchInput.value.trim().toLowerCase();
+  renderDeferredColumn();
 });
 
-// Archive search
-document.addEventListener('input', (e) => {
-  const search = e.target.closest('#archiveSearch');
-  if (!search) return;
+// Category pill right-click context menu
+document.addEventListener('contextmenu', async (e) => {
+  const pill = e.target.closest('.category-pill');
+  if (!pill || pill.id === 'addCategoryPillBtn') return;
 
-  const query = search.value.toLowerCase();
-  const items = document.querySelectorAll('#archiveList .archive-item');
+  const catId = pill.dataset.categoryId;
+  const isSystem = pill.dataset.system === 'true' || catId === 'all' || catId === 'uncategorized';
+  if (isSystem) return;
 
-  items.forEach(item => {
-    const title = item.querySelector('.archive-item-title');
-    if (!title) return;
-    const text = title.textContent.toLowerCase();
-    item.style.display = text.includes(query) ? 'flex' : 'none';
-  });
+  e.preventDefault();
+  activeContextMenu = { categoryId: catId, name: pill.dataset.categoryName };
+
+  const menu = document.getElementById('categoryContextMenu');
+  if (!menu) return;
+  menu.style.display = 'block';
+  menu.style.left = `${Math.min(window.innerWidth - 150, e.clientX)}px`;
+  menu.style.top = `${Math.min(window.innerHeight - 80, e.clientY)}px`;
+});
+
+// Category Popover, Modal & Pill Click Events
+document.addEventListener('click', async (e) => {
+  // Category pill click to filter
+  const pill = e.target.closest('.category-pill');
+  if (pill && pill.id !== 'addCategoryPillBtn') {
+    currentCategory = pill.dataset.categoryId;
+    await renderDeferredColumn();
+    return;
+  }
+
+  // Add category pill button
+  if (e.target.closest('#addCategoryPillBtn')) {
+    openCategoryModal({ type: 'create' });
+    return;
+  }
+
+  // Context menu actions
+  if (e.target.closest('#contextRenameCat') && activeContextMenu) {
+    const { categoryId, name } = activeContextMenu;
+    closeCategoryContextMenu();
+    openCategoryModal({ type: 'rename', categoryId, currentName: name });
+    return;
+  }
+
+  if (e.target.closest('#contextDeleteCat') && activeContextMenu) {
+    const { categoryId, name } = activeContextMenu;
+    closeCategoryContextMenu();
+    if (confirm(`确定要删除分类“${name}”吗？其内部条目将移至“等待整理”。`)) {
+      await deleteCategory(categoryId);
+      showToast(`已删除分类 ${name}`);
+      if (currentCategory === categoryId) currentCategory = 'all';
+      await renderDeferredColumn();
+    }
+    return;
+  }
+
+  // Close context menu when clicking outside
+  const contextMenu = document.getElementById('categoryContextMenu');
+  if (contextMenu && contextMenu.style.display !== 'none' && !e.target.closest('#categoryContextMenu')) {
+    closeCategoryContextMenu();
+  }
+
+  // Category item click in popover
+  const catItem = e.target.closest('.category-popover-item');
+  if (catItem && activePopover) {
+    const categoryId = catItem.dataset.categoryId;
+    const { id } = activePopover;
+    const categories = await getCategories();
+    const cat = categories.find(c => c.id === categoryId);
+    const catName = cat ? cat.name : '等待整理';
+
+    await moveArchiveTabCategory(id, categoryId);
+    showToast(`已移动到「${catName}」`);
+    closeCategoryPopover();
+    await renderDeferredColumn();
+    return;
+  }
+
+  // New Category in popover
+  const newCatInPopover = e.target.closest('#categoryPopoverNewBtn');
+  if (newCatInPopover && activePopover) {
+    const targetItemId = activePopover.id;
+    closeCategoryPopover();
+    openCategoryModal({ type: 'create', targetItemId });
+    return;
+  }
+
+  // Close popover when clicking outside
+  const popover = document.getElementById('categoryPopover');
+  if (popover && popover.style.display !== 'none') {
+    if (!e.target.closest('#categoryPopover') && !e.target.closest('[data-action="open-popover-menu"]')) {
+      closeCategoryPopover();
+    }
+  }
+
+  // Modal Cancel & Backdrop
+  if (e.target.closest('#categoryModalCancel') || e.target.id === 'categoryModal') {
+    closeCategoryModal();
+    return;
+  }
+
+  // Modal Confirm
+  if (e.target.closest('#categoryModalConfirm')) {
+    const input = document.getElementById('categoryModalInput');
+    const val = input ? input.value.trim() : '';
+    if (!val) {
+      if (input) input.focus();
+      return;
+    }
+
+    if (activeModal && activeModal.type === 'create') {
+      const newCat = await addCategory(val);
+      if (activeModal.targetItemId) {
+        await moveArchiveTabCategory(activeModal.targetItemId, newCat.id);
+        showToast(`已移动到「${newCat.name}」`);
+      } else {
+        showToast(`已创建分类「${newCat.name}」`);
+      }
+      currentCategory = newCat.id;
+    } else if (activeModal && activeModal.type === 'rename') {
+      await renameCategory(activeModal.categoryId, val);
+      showToast(`分类已重命名为「${val}」`);
+    } else if (activeModal && activeModal.type === 'rename-item') {
+      const { deferred = [] } = await chrome.storage.local.get('deferred');
+      const tab = deferred.find(t => t.id === activeModal.itemId);
+      if (tab) {
+        tab.title = val;
+        await chrome.storage.local.set({ deferred });
+        showToast('已更新网页名称');
+      }
+    }
+    closeCategoryModal();
+    await renderDeferredColumn();
+    return;
+  }
+});
+
+function closeCategoryContextMenu() {
+  const menu = document.getElementById('categoryContextMenu');
+  if (menu) menu.style.display = 'none';
+  activeContextMenu = null;
+}
+
+// Keyboard support for Modal and Popover
+document.addEventListener('keydown', async (e) => {
+  const modal = document.getElementById('categoryModal');
+  if (modal && modal.style.display !== 'none') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('categoryModalConfirm')?.click();
+    } else if (e.key === 'Escape') {
+      closeCategoryModal();
+    }
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    closeCategoryPopover();
+    closeCategoryContextMenu();
+  }
 });
 
 /* ----------------------------------------------------------------

@@ -62,7 +62,33 @@
        ================================================================ -->
   <div class="dashboard-columns" id="dashboardColumns">
 
-    <!-- LEFT COLUMN: Open tabs -->
+    <!-- LEFT COLUMN: Saved for Later / 收藏与分类 -->
+    <div class="deferred-column" id="deferredColumn" style="display:none">
+      
+      <!-- 1. 搜索框 -->
+      <div class="deferred-search-box">
+        <svg class="deferred-search-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+        </svg>
+        <input type="text" class="deferred-search-input" id="deferredSearchInput" placeholder="搜索网页">
+      </div>
+
+      <!-- 3. 横向分类胶囊标签栏 (一行内横向排列 / 滚动 / 拖拽目标) -->
+      <div class="deferred-category-bar">
+        <div class="category-pills" id="categoryPills"></div>
+      </div>
+
+      <!-- 4. 收藏内容列表 -->
+      <div class="deferred-items-list" id="deferredItemsList"></div>
+
+      <!-- 空状态提示 -->
+      <div class="deferred-empty" id="deferredEmpty" style="display:none">
+        暂无内容
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN: Open tabs -->
     <div class="active-section" id="openTabsSection" style="display:none">
       <div class="section-header">
         <h2 id="openTabsSectionTitle">Right now</h2>
@@ -70,33 +96,6 @@
         <div class="section-count" id="openTabsSectionCount"></div>
       </div>
       <div class="missions" id="openTabsMissions"></div>
-    </div>
-
-    <!-- RIGHT COLUMN: Saved for Later -->
-    <div class="deferred-column" id="deferredColumn" style="display:none">
-      <div class="section-header">
-        <h2>Saved for later</h2>
-        <div class="section-line"></div>
-        <div class="section-count" id="deferredCount"></div>
-      </div>
-
-      <div class="deferred-list" id="deferredList"></div>
-
-      <div class="deferred-empty" id="deferredEmpty" style="display:none">
-        Nothing saved yet.
-      </div>
-
-      <div class="deferred-archive" id="deferredArchive" style="display:none">
-        <button class="archive-toggle" id="archiveToggle">
-          <svg class="archive-chevron" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
-          Archive
-          <span class="archive-count" id="archiveCount"></span>
-        </button>
-        <div class="archive-body" id="archiveBody" style="display:none">
-          <input type="text" class="archive-search" id="archiveSearch" placeholder="Search archived tabs...">
-          <div class="archive-list" id="archiveList"></div>
-        </div>
-      </div>
     </div>
 
   </div>
@@ -108,7 +107,7 @@
     <div class="footer-stats">
       <div class="stat">
         <div class="stat-num" id="statTabs">—</div>
-        <div class="stat-label">Open tabs</div>
+        <div class="stat-label">open Tabs</div>
       </div>
     </div>
     <div class="last-refresh">
@@ -124,6 +123,35 @@
     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
   </svg>
   <span id="toastText"></span>
+</div>
+
+<!-- 分类管理弹窗 -->
+<div class="st-modal-backdrop" id="categoryModal" style="display:none">
+  <div class="st-modal">
+    <div class="st-modal-title" id="categoryModalTitle">新建分类文件夹</div>
+    <input type="text" class="st-modal-input" id="categoryModalInput" placeholder="请输入分类名称...">
+    <div class="st-modal-actions">
+      <button class="st-modal-btn cancel" id="categoryModalCancel">取消</button>
+      <button class="st-modal-btn confirm" id="categoryModalConfirm">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分类选择悬浮菜单 -->
+<div class="category-popover" id="categoryPopover" style="display:none">
+  <div class="category-popover-header">移动至分类</div>
+  <div class="category-popover-list" id="categoryPopoverList"></div>
+  <div class="category-popover-divider"></div>
+  <button class="category-popover-new-btn" id="categoryPopoverNewBtn">
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width:13px;height:13px"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+    <span>新建分类...</span>
+  </button>
+</div>
+
+<!-- 分类右键菜单 -->
+<div class="category-context-menu" id="categoryContextMenu" style="display:none">
+  <button class="context-menu-item" id="contextRenameCat">✏️ 重命名分类</button>
+  <button class="context-menu-item delete" id="contextDeleteCat">🗑️ 删除分类</button>
 </div>
 
 <script src="config.local.js" onerror="/* 没有个人配置，使用默认值 */"></script>
